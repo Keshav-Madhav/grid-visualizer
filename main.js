@@ -1,6 +1,6 @@
 const { app, BrowserWindow, desktopCapturer, ipcMain, session, systemPreferences, shell, dialog, Tray, Menu, nativeImage, screen, globalShortcut } = require('electron');
-const { autoUpdater } = require('electron-updater');
 const { spawn } = require('child_process');
+const https = require('https');
 const fs = require('fs');
 const path = require('path');
 
@@ -57,6 +57,78 @@ let mousePoller = null; // interval for polling cursor in wallpaper mode
 // would need a native helper), and Linux/Wayland has no portable equivalent. Gate the UI
 // so users on unsupported platforms don't get a broken / floating fullscreen window.
 const WALLPAPER_SUPPORTED = process.platform === 'darwin';
+
+// ── Update check (notify + open download page) ─────────────
+// We ship ad-hoc-signed (no Apple Developer ID), so Squirrel.Mac in-place auto-update
+// can't work — it requires a Developer ID signature. Instead we poll the GitHub Releases
+// API, and if a newer version exists, notify the user and open the download page. No
+// dependency, no signing required. (This replaces electron-updater, which silently no-op'd.)
+const GITHUB_REPO = 'Keshav-Madhav/grid-visualizer';
+const RELEASES_PAGE = `https://github.com/${GITHUB_REPO}/releases/latest`;
+
+function parseVersion(v) {
+    return String(v || '').replace(/^v/, '').split('.').map(n => parseInt(n, 10) || 0);
+}
+function isNewerVersion(remote, local) {
+    const r = parseVersion(remote), l = parseVersion(local);
+    for (let i = 0; i < Math.max(r.length, l.length); i++) {
+        const a = r[i] || 0, b = l[i] || 0;
+        if (a !== b) return a > b;
+    }
+    return false;
+}
+function fetchLatestRelease() {
+    return new Promise((resolve, reject) => {
+        const req = https.request({
+            hostname: 'api.github.com',
+            path: `/repos/${GITHUB_REPO}/releases/latest`,
+            headers: { 'User-Agent': 'Grid-Visualizer', 'Accept': 'application/vnd.github+json' },
+            timeout: 10000
+        }, (res) => {
+            let body = '';
+            res.on('data', (c) => body += c);
+            res.on('end', () => {
+                if (res.statusCode !== 200) { reject(new Error('HTTP ' + res.statusCode)); return; }
+                try {
+                    const j = JSON.parse(body);
+                    resolve({ version: (j.tag_name || '').replace(/^v/, ''), url: j.html_url || RELEASES_PAGE });
+                } catch (e) { reject(e); }
+            });
+        });
+        req.on('error', reject);
+        req.on('timeout', () => req.destroy(new Error('timeout')));
+        req.end();
+    });
+}
+// notify=true shows a dialog when an update exists (used at startup + manual check).
+// Returns { version } (newer version string or null), or { error }.
+async function checkForUpdatesManual({ notify } = {}) {
+    try {
+        const latest = await fetchLatestRelease();
+        const current = app.getVersion();
+        if (latest.version && isNewerVersion(latest.version, current)) {
+            const win = getActiveWindow();
+            if (win) win.webContents.send('update-status', { status: 'available', version: latest.version, url: latest.url });
+            if (notify) {
+                const { response } = await dialog.showMessageBox(win || undefined, {
+                    type: 'info',
+                    title: 'Update Available',
+                    message: `Grid Visualizer ${latest.version} is available.`,
+                    detail: `You're on ${current}. Click Download to get it from GitHub, then drag the new app into Applications.`,
+                    buttons: ['Download', 'Later'],
+                    defaultId: 0,
+                    cancelId: 1
+                });
+                if (response === 0) shell.openExternal(latest.url || RELEASES_PAGE);
+            }
+            return { version: latest.version, url: latest.url };
+        }
+        return { version: null };
+    } catch (e) {
+        console.log('update check failed:', e.message);
+        return { error: e.message };
+    }
+}
 
 // ── Crash Loop Guard ──────────────────────────────────────
 // Default Electron behavior is to show a modal dialog for every uncaughtException.
@@ -170,49 +242,16 @@ app.whenReady().then(async () => {
         });
     }
 
-    // ── Auto-update (GitHub Releases) ──────────────────────
-    autoUpdater.autoDownload = true;
-    autoUpdater.autoInstallOnAppQuit = true;
-
-    autoUpdater.on('update-available', (info) => {
-        const win = getActiveWindow();
-        if (win) win.webContents.send('update-status', { status: 'available', version: info.version });
-    });
-
-    autoUpdater.on('update-downloaded', (info) => {
-        const win = getActiveWindow();
-        if (win) {
-            win.webContents.send('update-status', { status: 'ready', version: info.version });
-            dialog.showMessageBox(win, {
-                type: 'info',
-                title: 'Update Ready',
-                message: `Version ${info.version} has been downloaded.`,
-                detail: 'It will be installed when you quit the app.\nRestart now to update.',
-                buttons: ['Restart Now', 'Later'],
-                defaultId: 0
-            }).then(({ response }) => {
-                if (response === 0) autoUpdater.quitAndInstall();
-            });
-        }
-    });
-
-    autoUpdater.on('error', (err) => {
-        console.log('Auto-update error:', err.message);
-    });
-
-    // Check for updates (silently — no dialog if no update)
-    autoUpdater.checkForUpdatesAndNotify().catch(() => {});
+    // ── Update check (GitHub Releases) ─────────────────────
+    // Notify only if a newer version exists; give the app a few seconds to settle first.
+    setTimeout(() => { checkForUpdatesManual({ notify: true }); }, 4000);
 });
 
 // ── Manual update check from renderer ─────────────────────────
-
+// Returns { version } (newer version or null) / { error }. No dialog — the renderer
+// decides what to show. (Renderer currently doesn't call this, but the API is kept.)
 ipcMain.handle('check-for-update', async () => {
-    try {
-        const result = await autoUpdater.checkForUpdates();
-        return { version: result?.updateInfo?.version || null };
-    } catch (e) {
-        return { error: e.message };
-    }
+    return checkForUpdatesManual({ notify: false });
 });
 
 ipcMain.handle('get-app-version', () => app.getVersion());

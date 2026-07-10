@@ -1,6 +1,6 @@
 {
   "name": "grid-visualizer",
-  "version": "1.7.0",
+  "version": "1.7.1",
   "description": "A real-time audio-reactive dot grid visualizer with physics-driven animations, wave modes, and native system audio capture",
   "author": "Keshav Madhav",
   "license": "MIT",
@@ -89,8 +89,5 @@
   "devDependencies": {
     "electron": "^34.0.0",
     "electron-builder": "^25.1.8"
-  },
-  "dependencies": {
-    "electron-updater": "^6.8.3"
   }
 }
