@@ -1,15 +1,19 @@
 // ── Canvas Setup (WebGL + 2D Overlay) ──────────────────
 const glCanvas = document.getElementById('glCanvas');
+
+// `desynchronized` (low-latency canvas) helps on Windows/Linux immediate-mode GPUs, but on
+// Apple's tile-based GPU it presents in out-of-sync square tiles — "zones" of dots freezing
+// for a beat while neighbours move. So enable it everywhere EXCEPT macOS.
+const _platform = (window.electronAPI && window.electronAPI.platform) ||
+                  (/Mac|iPhone|iPad/i.test(navigator.userAgent) ? 'darwin' : 'other');
+const _isDarwin = _platform === 'darwin';
+
 const gl = glCanvas.getContext('webgl', {
             antialias: false, alpha: false,
             depth: false, stencil: false,        // gl.POINTS needs neither — saves GPU buffer memory
             preserveDrawingBuffer: false,
-            powerPreference: 'high-performance'  // Apple Silicon has one unified GPU; ask for full clocks
-            // NOTE: do NOT set desynchronized:true. It decouples canvas paint from the
-            // compositor for lower latency, but on Apple's tile-based GPU it presents in
-            // square tiles that update out of sync — looks like "zones" of dots freezing
-            // for a beat while neighbours move. We have >10ms of frame headroom, so the
-            // latency win isn't worth the artifact.
+            powerPreference: 'high-performance', // Mac: unified GPU (no-op). Win/Linux: prefer the fast GPU.
+            desynchronized: !_isDarwin           // low-latency on Win/Linux; off on macOS (tile artifact)
         })
         || glCanvas.getContext('experimental-webgl', { antialias: false, alpha: false, depth: false, stencil: false });
 const canvas = document.getElementById('overlayCanvas'); // events + cursor/debug

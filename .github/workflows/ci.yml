@@ -1,0 +1,42 @@
+name: CI (smoke test)
+
+# Runs the Electron E2E smoke test on macOS and Windows so cross-platform correctness
+# (launch, WebGL, rasterization, physics, all wave modes, no fatal errors) is verified on
+# every push/PR — including Windows, which we can't test locally.
+#
+# NOTE: GitHub runners are headless with no GPU, so WebGL falls back to SwiftShader
+# (software). This verifies the app RUNS and RENDERS correctly on Windows; it does NOT
+# measure real GPU performance (perf numbers are logged but not asserted).
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+jobs:
+  smoke:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    env:
+      PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD: '1'
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: npm
+
+      - run: npm ci
+
+      # Native audio binaries are macOS-only (ScreenCaptureKit); skip on Windows.
+      - name: Build native binaries (macOS only)
+        if: runner.os == 'macOS'
+        run: npm run build:native
+
+      - name: E2E smoke test
+        run: npm run test:e2e

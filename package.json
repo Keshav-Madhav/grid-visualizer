@@ -1,6 +1,6 @@
 {
   "name": "grid-visualizer",
-  "version": "1.7.1",
+  "version": "1.7.2",
   "description": "A real-time audio-reactive dot grid visualizer with physics-driven animations, wave modes, and native system audio capture",
   "author": "Keshav Madhav",
   "license": "MIT",
@@ -11,7 +11,8 @@
     "dist": "npm run build:native && electron-builder --mac",
     "dist:mac": "npm run build:native && electron-builder --mac",
     "dist:win": "electron-builder --win",
-    "dist:linux": "electron-builder --linux"
+    "dist:linux": "electron-builder --linux",
+    "test:e2e": "node test/smoke.js"
   },
   "build": {
     "appId": "com.gridvisualizer.app",
@@ -88,6 +89,7 @@
   },
   "devDependencies": {
     "electron": "^34.0.0",
-    "electron-builder": "^25.1.8"
+    "electron-builder": "^25.1.8",
+    "playwright-core": "^1.61.1"
   }
 }

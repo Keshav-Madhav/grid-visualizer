@@ -33,11 +33,14 @@ app.commandLine.appendSwitch('no-first-run');
 // Zero disk/HTTP cache — this is a local-file-only app
 app.commandLine.appendSwitch('disk-cache-size', '1');
 app.commandLine.appendSwitch('disable-http-cache');
-// Disable unused Chromium features that each consume RAM (no frame cost)
+// Disable unused Chromium features that each consume RAM (no frame cost).
+// AudioServiceOutOfProcess: merge the audio service into the browser process — saves a
+// whole utility process (~50MB). Audio here is a light FFT, so in-process has no frame cost.
 app.commandLine.appendSwitch('disable-features',
     'MediaRouter,OptimizationHints,TranslateUI,AutofillServerCommunication,' +
     'HardwareMediaKeyHandling,MediaSessionService,GlobalMediaControls,' +
-    'BackgroundSync,NotificationTriggers,IdleDetection');
+    'BackgroundSync,NotificationTriggers,IdleDetection,' +
+    'AudioServiceOutOfProcess');
 // Bigger V8 young generation → far fewer scavenge GCs → no per-frame GC stutter.
 // The render loop allocates short-lived objects each frame; a 16MB semi-space thrashed
 // the collector. We do NOT use --optimize-for-size (it de-tunes the hot physics/draw loops)
@@ -206,6 +209,19 @@ function createWindow() {
         if (input.key === 'F11') mainWindow.setFullScreen(!mainWindow.isFullScreen());
         if (input.key === 'F12') mainWindow.webContents.toggleDevTools();
     });
+
+    // Pause the main window's render loop whenever it isn't visible — minimized, hidden,
+    // or hidden behind the wallpaper window during wallpaper mode. It renders nothing the
+    // user can see, so this reclaims its CPU/GPU. (The global anti-throttle switches keep
+    // Chromium from auto-pausing it, so we drive it explicitly. The wallpaper window is a
+    // separate window with backgroundThrottling:false and keeps running.)
+    const setMainPaused = (paused) => {
+        if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send('set-paused', paused);
+    };
+    mainWindow.on('hide', () => setMainPaused(true));
+    mainWindow.on('minimize', () => setMainPaused(true));
+    mainWindow.on('show', () => setMainPaused(false));
+    mainWindow.on('restore', () => setMainPaused(false));
 }
 
 // Focus existing window if a second instance launches

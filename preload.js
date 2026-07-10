@@ -83,5 +83,9 @@ contextBridge.exposeInMainWorld('electronAPI', {
     onTrayAction: (callback) => {
         ipcRenderer.removeAllListeners('tray-action');
         ipcRenderer.on('tray-action', (event, action, value) => callback(action, value));
+    },
+    onSetPaused: (callback) => {
+        ipcRenderer.removeAllListeners('set-paused');
+        ipcRenderer.on('set-paused', (event, paused) => callback(paused));
     }
 });
