@@ -64,8 +64,11 @@ let physicsSkip = 1;                // run physics every Nth frame (1 = every fr
 
 function setPowerMode(mode) {
     if (mode === 'wallpaper') {
-        targetFpsInterval = 1000 / 45;  // 45fps cap — smooth yet 25% less CPU than 60fps
-        lodBias = 1;                     // skip every other dot row/col
+        // No FPS cap — perf comes from cheaper frames, not fewer frames. On Apple Silicon
+        // we have the headroom to run wallpaper at full refresh; LOD (below) is what keeps
+        // each frame cheap. lodBias draws a coarser grid, invisible behind windows.
+        targetFpsInterval = 0;           // uncapped (vsync)
+        lodBias = 1;                     // coarser grid → cheaper frames (not fewer)
         physicsSkip = 1;                 // physics every frame for smooth springs
     } else {
         targetFpsInterval = 0;
@@ -684,7 +687,7 @@ function sleepSettledDots() {
     const safeR2 = waveGuard ? (mouseForceRadius * 3) * (mouseForceRadius * 3) : 0;
     const mwx = mouseWorldX, mwy = mouseWorldY;
     const woX = waveOrigin.x, woY = waveOrigin.y;
-    for (const [key, dot] of activeDots) {
+    for (const dot of activeDots.values()) {
         const hx = dot.i * gs + gox;
         const hy = dot.j * gs + goy;
         const dx = dot.x - hx;
@@ -697,6 +700,7 @@ function sleepSettledDots() {
                 const dwx = hx - woX, dwy = hy - woY;
                 if (dwx * dwx + dwy * dwy < safeR2) continue;
             }
+            const key = dotKey(dot.i, dot.j);
             activeDots.delete(key);
             activeKeySet.delete(key);
         }
@@ -706,8 +710,9 @@ function sleepSettledDots() {
 function pruneOffscreen() {
     getVisibleRange(6);
     const pIMin = _vrIMin, pIMax = _vrIMax, pJMin = _vrJMin, pJMax = _vrJMax;
-    for (const [key, dot] of activeDots) {
+    for (const dot of activeDots.values()) {
         if (dot.i < pIMin || dot.i > pIMax || dot.j < pJMin || dot.j > pJMax) {
+            const key = dotKey(dot.i, dot.j);
             activeDots.delete(key);
             activeKeySet.delete(key);
         }
@@ -717,11 +722,17 @@ function pruneOffscreen() {
 // ── Physics ─────────────────────────────────────────────
 
 // Gravity mode constants (hoisted out of per-dot loop to avoid per-frame allocation)
+const NUM_WELLS     = 5;
 const GRAV_SEEDS    = new Float32Array([3.17, 7.31, 1.93, 5.67, 0.41]);
 const GRAV_MASS     = new Float32Array([45, 35, 28, 22, 30]);
 const GRAV_SPEED    = new Float32Array([0.15, 0.35, 0.22, 0.45, 0.28]);
 const GRAV_ORBIT_R  = new Float32Array([1.1, 0.6, 0.85, 0.4, 1.3]);
 const GRAV_FREQ_Y   = new Float32Array([1.3, 0.7, 1.8, 0.5, 1.1]);
+// Per-frame gravity scratch (reused every frame — never reallocated)
+const gravWellX = new Float32Array(NUM_WELLS);
+const gravWellY = new Float32Array(NUM_WELLS);
+const gravMass  = new Float32Array(NUM_WELLS);
+const gravSwirl = new Float32Array(NUM_WELLS);
 
 function updateDots(dt) {
     const mfr = mouseForceRadius;
@@ -749,12 +760,8 @@ function updateDots(dt) {
     const vcX = camera.x + logicalW / 2;
     const vcY = camera.y + logicalH / 2;
 
-    // Pre-compute gravity well positions + swirl (mode 7) — avoids 15 cos/sin per dot
-    const NUM_WELLS = 5;
-    const gravWellX = new Float32Array(NUM_WELLS);
-    const gravWellY = new Float32Array(NUM_WELLS);
-    const gravMass = new Float32Array(NUM_WELLS);
-    const gravSwirl = new Float32Array(NUM_WELLS);
+    // Pre-compute gravity well positions + swirl (mode 7) — avoids 15 cos/sin per dot.
+    // Scratch arrays (gravWellX/Y, gravMass, gravSwirl) are module-scope, reused each frame.
     let gravViewR = 0, gravSoft = 0;
     if (wa && mode === 7) {
         gravViewR = Math.min(logicalW, logicalH) / (2 * zoomFactor);
@@ -778,7 +785,7 @@ function updateDots(dt) {
         driftT6 = wt * 0.25;
     }
 
-    for (const [, dot] of activeDots) {
+    for (const dot of activeDots.values()) {
         const hx = dot.i * gs + gox;
         const hy = dot.j * gs + goy;
 
@@ -1592,7 +1599,7 @@ function drawDots() {
     // ── 2) Active dots ──────────────────────────────────
     const _fxColor = fxColor && !micDraw && !cbDraw; // pre-check: speed coloring only when no mic/cb
     const _fxSize = fxSize;
-    for (const [, dot] of activeDots) {
+    for (const dot of activeDots.values()) {
         let sx = dot.x * zf + offX;
         let sy = dot.y * zf + offY;
         if (sx < -margin - 20 - txtMarg || sx > cw + margin + 20 + txtMarg ||

@@ -1,6 +1,6 @@
 {
   "name": "grid-visualizer",
-  "version": "1.6.1",
+  "version": "1.7.0",
   "description": "A real-time audio-reactive dot grid visualizer with physics-driven animations, wave modes, and native system audio capture",
   "author": "Keshav Madhav",
   "license": "MIT",
@@ -42,19 +42,18 @@
     "mac": {
       "icon": "build/icon.png",
       "category": "public.app-category.entertainment",
+      "minimumSystemVersion": "13.0",
       "target": [
         {
           "target": "dmg",
           "arch": [
-            "arm64",
-            "x64"
+            "arm64"
           ]
         },
         {
           "target": "zip",
           "arch": [
-            "arm64",
-            "x64"
+            "arm64"
           ]
         }
       ],

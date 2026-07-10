@@ -9,20 +9,14 @@ fi
 
 FRAMEWORKS="-framework ScreenCaptureKit -framework CoreMedia -framework Foundation"
 
-# Build universal binary (arm64 + x86_64) for distribution
-swiftc capture-audio.swift $FRAMEWORKS -target arm64-apple-macos13.0 -o capture-audio-arm64
-swiftc capture-audio.swift $FRAMEWORKS -target x86_64-apple-macos13.0 -o capture-audio-x86_64
-lipo -create capture-audio-arm64 capture-audio-x86_64 -output capture-audio
-rm capture-audio-arm64 capture-audio-x86_64
+# Apple Silicon only — Intel Mac support was dropped in v1.7.0
+swiftc capture-audio.swift $FRAMEWORKS -target arm64-apple-macos13.0 -O -o capture-audio
 chmod +x capture-audio
 
-echo "Built native/capture-audio (universal)"
+echo "Built native/capture-audio (arm64)"
 
 # ── Now Playing (MediaRemote, loaded via dlopen — only needs Foundation) ──
-swiftc now-playing.swift -framework Foundation -target arm64-apple-macos13.0 -o now-playing-arm64
-swiftc now-playing.swift -framework Foundation -target x86_64-apple-macos13.0 -o now-playing-x86_64
-lipo -create now-playing-arm64 now-playing-x86_64 -output now-playing
-rm now-playing-arm64 now-playing-x86_64
+swiftc now-playing.swift -framework Foundation -target arm64-apple-macos13.0 -O -o now-playing
 chmod +x now-playing
 
-echo "Built native/now-playing (universal)"
+echo "Built native/now-playing (arm64)"

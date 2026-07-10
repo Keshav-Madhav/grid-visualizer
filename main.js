@@ -13,12 +13,17 @@ app.commandLine.appendSwitch('disable-renderer-backgrounding');
 app.commandLine.appendSwitch('disable-background-timer-throttling');
 app.commandLine.appendSwitch('disable-backgrounding-occluded-windows');
 
-// ── Memory Reduction ──────────────────────────────────────
-// Merge GPU into browser process — eliminates ~100-200MB separate process overhead
-app.commandLine.appendSwitch('in-process-gpu');
-// Prefer integrated GPU on macOS — less VRAM, prevents discrete GPU wake
-app.commandLine.appendSwitch('force_low_power_gpu');
-// Kill unused Chromium background services
+// ── Performance tuning (Apple Silicon target) ─────────────
+// NOTE: v1.6.0 added aggressive RAM-reduction flags (in-process-gpu, low-power GPU,
+// software 2D canvas, --optimize-for-size, a tiny V8 heap). On an M-series Mac those
+// trade a powerful GPU and plenty of RAM for stutter and GC pauses — exactly backwards.
+// We keep the FREE wins (killing unused background services) and drop the ones that cost frames.
+//
+// GPU stays in its own process (Chromium default) so GPU submission runs in parallel
+// with the main thread — this is the single biggest smoothness win vs in-process-gpu.
+// The 2D overlay stays GPU-accelerated (no disable-accelerated-2d-canvas).
+
+// Kill unused Chromium background services — pure RAM/startup wins, no frame cost
 app.commandLine.appendSwitch('disable-background-networking');
 app.commandLine.appendSwitch('disable-component-update');
 app.commandLine.appendSwitch('disable-breakpad');
@@ -28,17 +33,16 @@ app.commandLine.appendSwitch('no-first-run');
 // Zero disk/HTTP cache — this is a local-file-only app
 app.commandLine.appendSwitch('disk-cache-size', '1');
 app.commandLine.appendSwitch('disable-http-cache');
-// Disable unused Chromium features that each consume RAM
+// Disable unused Chromium features that each consume RAM (no frame cost)
 app.commandLine.appendSwitch('disable-features',
     'MediaRouter,OptimizationHints,TranslateUI,AutofillServerCommunication,' +
     'HardwareMediaKeyHandling,MediaSessionService,GlobalMediaControls,' +
-    'BackgroundSync,NotificationTriggers,IdleDetection,' +
-    'AudioServiceOutOfProcess');   // merge audio service into browser process
-// Cap V8 heap — this app uses typed arrays (outside V8 heap), not big JS objects
-app.commandLine.appendSwitch('js-flags',
-    '--max-old-space-size=256 --max-semi-space-size=16 --optimize-for-size');
-// Software Canvas 2D for the overlay — saves GPU memory, overlay is tiny
-app.commandLine.appendSwitch('disable-accelerated-2d-canvas');
+    'BackgroundSync,NotificationTriggers,IdleDetection');
+// Bigger V8 young generation → far fewer scavenge GCs → no per-frame GC stutter.
+// The render loop allocates short-lived objects each frame; a 16MB semi-space thrashed
+// the collector. We do NOT use --optimize-for-size (it de-tunes the hot physics/draw loops)
+// and we do NOT cap old-space (this app's live heap is small and self-limiting).
+app.commandLine.appendSwitch('js-flags', '--max-semi-space-size=64');
 
 let mainWindow;
 let audioProcess = null;

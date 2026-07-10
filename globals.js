@@ -2,10 +2,14 @@
 const glCanvas = document.getElementById('glCanvas');
 const gl = glCanvas.getContext('webgl', {
             antialias: false, alpha: false,
-            depth: false, stencil: false,     // gl.POINTS needs neither — saves GPU buffer memory
+            depth: false, stencil: false,        // gl.POINTS needs neither — saves GPU buffer memory
             preserveDrawingBuffer: false,
-            powerPreference: 'low-power',     // prefer integrated GPU, less VRAM
-            desynchronized: true              // reduce sync overhead
+            powerPreference: 'high-performance'  // Apple Silicon has one unified GPU; ask for full clocks
+            // NOTE: do NOT set desynchronized:true. It decouples canvas paint from the
+            // compositor for lower latency, but on Apple's tile-based GPU it presents in
+            // square tiles that update out of sync — looks like "zones" of dots freezing
+            // for a beat while neighbours move. We have >10ms of frame headroom, so the
+            // latency win isn't worth the artifact.
         })
         || glCanvas.getContext('experimental-webgl', { antialias: false, alpha: false, depth: false, stencil: false });
 const canvas = document.getElementById('overlayCanvas'); // events + cursor/debug
